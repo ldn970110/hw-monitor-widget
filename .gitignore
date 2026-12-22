@@ -1,0 +1,9 @@
+# 編譯結果
+*.exe
+
+# 每台電腦各自的設定（檔名含電腦名稱）
+settings.*.ini
+
+# OneDrive / Windows
+desktop.ini
+Thumbs.db

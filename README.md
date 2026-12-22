@@ -1,0 +1,53 @@
+# Hardware Monitor Widget
+
+**English** | [繁體中文](README.zh-TW.md)
+
+A small always-on-top Windows desktop panel for CPU, RAM, temperature, fans, network, power and battery. Works on laptops and desktops.
+Written in C# / WPF as a single executable. No .NET SDK or extra driver needed.
+
+| Laptop | Desktop |
+| --- | --- |
+| <img src="docs/en.png" width="312" alt="Laptop layout"> | <img src="docs/desktop.png" width="312" alt="Desktop layout"> |
+
+(Screenshots use sample data.)
+
+## Features
+
+- P-core and E-core load and clock shown separately, plus time spent in the C3 sleep state
+- RAM usage with a 60-second history
+- CPU and GPU temperature, and fan speed where available
+- Link speed, IP address and live download / upload rate
+- CPU and GPU power draw, also while plugged in
+- Battery charge / discharge power, time remaining and a 5-minute history
+- Interface in English, Traditional Chinese, Japanese and Korean
+
+Sections adapt to the hardware: no battery hides the battery section, wired network is used when Wi-Fi is not connected, and CPUs without P/E cores get a single column.
+
+## Build
+
+Download the project and run this in its folder. It uses the C# compiler that ships with Windows and creates `HwMonitor.exe`:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\build.ps1
+```
+
+Requires 64-bit Windows 10 or 11.
+
+## Use
+
+- **Move**: drag anywhere on the panel; the position is remembered
+- **Right-click**: always on top, hardware models, size, language, start with Windows, hide to tray, exit
+- **Tray icon**: left-click to show or hide
+
+## Known limits
+
+- **Testing**: only run on one Acer Nitro AN515-58 with Windows 11. The desktop layout was checked with simulated data only. Acer fan speed and "Start with Windows as administrator" are not fully verified yet.
+- **CPU temperature** comes from the motherboard's ACPI thermal zone, not the CPU cores. Some desktops do not report it, or report a fixed value.
+- **Fan speed** has no universal interface. Acer Nitro / Predator needs administrator rights; other PCs only show the GPU fan if the driver reports it.
+- **Start with Windows as administrator** copies the program to `C:\Program Files\HwMonitor` and creates a scheduled task named `HwMonitorWidget`. Unticking it removes the task.
+- **CPU power** needs Windows 11. **GPU power** supports NVIDIA only. Together they do not include the screen or motherboard; whole-system power is only known on battery.
+- On laptops with both integrated and discrete graphics active, GPU readings pause on battery so the discrete GPU can sleep.
+
+## Credits
+
+The layout was inspired by a screenshot seen on social media; I could not find its author or a public project. The code was written independently. If you are the author, please open an issue and I will add credit or make changes as you prefer.
