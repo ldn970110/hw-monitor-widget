@@ -40,8 +40,8 @@ powershell -ExecutionPolicy Bypass -File .\build.ps1
 
 ## 已知限制
 
-- **測試範圍**：只在一台 Acer Nitro AN515-58（Windows 11）上實際執行過。桌機版面只用模擬資料測試；Acer 風扇轉速與「開機時以系統管理員啟動」尚未完整驗證。
-- **CPU 溫度**來自主機板的 ACPI 溫度區，不是核心溫度。有些桌機不提供，或回報固定不變的數字。
+- **測試範圍**：在兩台 Windows 11 電腦上實際執行過：Acer Nitro AN515-58 筆電，以及 Ryzen 7 9800X3D 搭配 RTX 5080 的桌機。LibreHardwareMonitor 支援只用模擬資料測試過；Acer 風扇轉速與「開機時以系統管理員啟動」尚未完整驗證。
+- **CPU 溫度**來自主機板的 ACPI 溫度區，不是核心溫度。有些桌機不提供，或回報固定不變的數字，請看下一節。
 - **風扇轉速**沒有通用的讀取方式。Acer Nitro / Predator 要在右鍵選單選「以系統管理員重新啟動」；其他電腦只會在顯示卡驅動有回報時顯示顯卡風扇。
 - **開機時自動啟動**是一般權限，看不到 Acer 的風扇轉速。要看的話改勾「開機時以系統管理員啟動」。
 - **開機時以系統管理員啟動**會把程式複製到 `C:\Program Files\HwMonitor`，並在工作排程器建立 `HwMonitorWidget`。取消勾選會移除排程；如果當時執行的就是那一份，`C:\Program Files\HwMonitor` 資料夾會留著，可以自行刪除。更新程式後，要結束舊的、開啟新版，再取消並重新勾選一次，開機才會用新版。
@@ -52,9 +52,19 @@ powershell -ExecutionPolicy Bypass -File .\build.ps1
 - **Wi-Fi 名稱**是 Windows 記錄的網路名稱，可能多出「 2」之類的尾碼。
 - 內顯與獨顯同時啟用的筆電，使用電池時不讀 GPU 溫度，避免喚醒獨立顯卡而耗電。設為「僅獨立顯卡」時不受影響。
 
+## 桌機的 CPU 溫度與 CPU 風扇
+
+Windows 沒有通用的讀取方式，要靠核心驅動，而本程式不含驅動。可以改從 [LibreHardwareMonitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor) 讀取：
+
+1. 執行 LibreHardwareMonitor，出現提示時同意安裝 PawnIO 驅動。
+2. 開啟 **Options > Remote Web Server > Run**。連接埠維持預設的 8085，不要開啟密碼驗證。
+3. 想跟著 Windows 啟動的話，再勾選 **Run On Windows Startup**、**Start Minimized**、**Minimize To Tray**。
+
+大約 15 秒內會出現數值，溫度來源標示為 `LHM`。只會抓名稱以「CPU」開頭的風扇；如果你的顯示為「Fan #1」，在 LibreHardwareMonitor 裡把它改名為「CPU Fan」即可。如果防火牆允許，區域網路內的其他裝置也連得到這個網頁伺服器。
+
 ## 修改程式
 
-原始碼在 `src/`：`Sensors.cs` 讀取即時數值、`Hardware.cs` 讀取型號、`Panel.cs` 畫面、`Gpu.cs` 顯示卡、`Vpn.cs` VPN 偵測、`Diagnostics.cs` 診斷資訊、`Lang.cs` 各語言文字、`App.cs` 視窗與選單、`AdminStartup.cs` 管理員開機啟動。
+原始碼在 `src/`：`Sensors.cs` 讀取即時數值、`Hardware.cs` 讀取型號、`Panel.cs` 畫面、`Gpu.cs` 顯示卡、`LibreHwMonitor.cs` 桌機的 CPU 溫度與風扇、`Vpn.cs` VPN 偵測、`Diagnostics.cs` 診斷資訊、`Lang.cs` 各語言文字、`App.cs` 視窗與選單、`AdminStartup.cs` 管理員開機啟動。
 修改後先結束執行中的程式，再執行一次 `build.ps1`。
 
 設定存在 `settings.<電腦名稱>.ini`，每台電腦各一份。

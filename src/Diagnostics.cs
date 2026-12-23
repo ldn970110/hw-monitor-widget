@@ -21,6 +21,7 @@ namespace HwMonitor
             o.AppendLine("CPU " + h.Cpu + " | RAM " + h.Ram);
             o.AppendLine();
             GpuSensors.Describe(o);
+            LibreHwMonitor.Describe(o);
             o.AppendLine();
             using (Sampler sampler = new Sampler())
                 for (int i = 0; i < 3; i++)

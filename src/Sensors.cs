@@ -60,6 +60,7 @@ namespace HwMonitor
         readonly CpuCounters cpu = new CpuCounters();
         readonly GpuSensors gpu = new GpuSensors();
         readonly AcerSensors acer;
+        readonly LibreHwMonitor libre = new LibreHwMonitor();
         readonly bool fansNeedAdmin;
         readonly NetworkRate rate = new NetworkRate();
         NetworkInterface nic;
@@ -102,6 +103,7 @@ namespace HwMonitor
                 bool onBattery = s.Battery != null && !s.Battery.Online;
                 gpu.Read(s, onBattery);
                 if (acer != null) acer.Read(s);
+                libre.Read(s);
             }
             else
             {
