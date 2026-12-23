@@ -17,7 +17,7 @@ Written in C# / WPF as a single executable. No .NET SDK or extra driver needed.
 - RAM usage with a 60-second history
 - CPU and GPU temperature, and fan speed where available
 - Link speed, IP address and live download / upload rate
-- VPN status: green when all traffic uses the VPN, amber when only some does, grey when not connected
+- VPN name while connected: green when all traffic uses the VPN, amber when only some does
 - CPU and GPU power draw, also while plugged in
 - Battery charge / discharge power, time remaining and a 5-minute history
 - Interface in English, Traditional Chinese, Japanese and Korean

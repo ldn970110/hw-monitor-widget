@@ -209,13 +209,13 @@ namespace HwMonitor
             Traffic("↑ UP", Mid + Gap, R, s.NetUp);
         }
 
-        // 綠色 = 全部流量走 VPN；黃色 = 只有部分；灰色 = 沒連
+        // 只在連上 VPN 時顯示。綠色 = 全部流量走 VPN；黃色 = 只有部分
         void DrawVpn(double x)
         {
-            Brush c = s.VpnName == null ? Dim : s.VpnFull ? Green : Amber;
+            if (s.VpnName == null) return;
+            Brush c = s.VpnFull ? Green : Amber;
             dc.DrawEllipse(c, null, new Point(x + 2.5, 222), 2.5, 2.5);
             x += 9;
-            if (s.VpnName == null) { Text(Lang.T("offline"), Text("VPN ", x, 226, Mono, 10.5, Dim), 226, Mono, 10.5, Dim); return; }
             string name = s.VpnName.IndexOf("VPN", StringComparison.OrdinalIgnoreCase) >= 0 ? s.VpnName : "VPN " + s.VpnName;
             x = Text(name, x, 226, Mono, 10.5, c, (s.VpnFull ? R - 58 : R - 108) - x);
             if (!s.VpnFull) Text(Lang.T("split"), x + 6, 226, Mono, 10.5, Dim);
