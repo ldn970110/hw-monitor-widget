@@ -42,8 +42,9 @@ Requires 64-bit Windows 10 or 11.
 
 ## Known limits
 
-- **Testing**: run on two Windows 11 PCs: an Acer Nitro AN515-58 laptop and a desktop with a Ryzen 7 9800X3D and RTX 5080. LibreHardwareMonitor support has only been tested with simulated data. Acer fan speed and "Start with Windows as administrator" are not fully verified yet.
+- **Testing**: run on two Windows 11 PCs: an Acer Nitro AN515-58 laptop and a desktop with a Ryzen 7 9800X3D and RTX 5080, the latter with LibreHardwareMonitor. Acer fan speed and "Start with Windows as administrator" are not fully verified yet.
 - **CPU temperature** comes from the motherboard's ACPI thermal zone, not the CPU cores. Some desktops do not report it, or report a fixed value; see the next section.
+- **Temperature colours**: both turn amber at 80°C; the CPU turns red at 90°C and the GPU at 85°C. To change this, edit `WarmAt`, `CpuHotAt` and `GpuHotAt` in `src/Panel.cs`.
 - **Fan speed** has no universal interface. Acer Nitro / Predator needs administrator rights; other PCs only show the GPU fan if the driver reports it.
 - **Start with Windows as administrator** copies the program to `C:\Program Files\HwMonitor` and creates a scheduled task named `HwMonitorWidget`. Unticking it removes the task.
 - **Missing readings**: right-click and choose "Export diagnostics" to write `diagnostics.<computer name>.txt` next to the program. It lists sensor results and leaves out network names and IP addresses.

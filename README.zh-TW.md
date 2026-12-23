@@ -40,8 +40,9 @@ powershell -ExecutionPolicy Bypass -File .\build.ps1
 
 ## 已知限制
 
-- **測試範圍**：在兩台 Windows 11 電腦上實際執行過：Acer Nitro AN515-58 筆電，以及 Ryzen 7 9800X3D 搭配 RTX 5080 的桌機。LibreHardwareMonitor 支援只用模擬資料測試過；Acer 風扇轉速與「開機時以系統管理員啟動」尚未完整驗證。
+- **測試範圍**：在兩台 Windows 11 電腦上實際執行過：Acer Nitro AN515-58 筆電，以及 Ryzen 7 9800X3D 搭配 RTX 5080 的桌機（搭配 LibreHardwareMonitor）。Acer 風扇轉速與「開機時以系統管理員啟動」尚未完整驗證。
 - **CPU 溫度**來自主機板的 ACPI 溫度區，不是核心溫度。有些桌機不提供，或回報固定不變的數字，請看下一節。
+- **溫度顏色**：CPU 和 GPU 都是 80°C 變黃；CPU 90°C、GPU 85°C 變紅。要調整的話改 `src/Panel.cs` 的 `WarmAt`、`CpuHotAt`、`GpuHotAt`。
 - **風扇轉速**沒有通用的讀取方式。Acer Nitro / Predator 要在右鍵選單選「以系統管理員重新啟動」；其他電腦只會在顯示卡驅動有回報時顯示顯卡風扇。
 - **開機時自動啟動**是一般權限，看不到 Acer 的風扇轉速。要看的話改勾「開機時以系統管理員啟動」。
 - **開機時以系統管理員啟動**會把程式複製到 `C:\Program Files\HwMonitor`，並在工作排程器建立 `HwMonitorWidget`。取消勾選會移除排程；如果當時執行的就是那一份，`C:\Program Files\HwMonitor` 資料夾會留著，可以自行刪除。更新程式後，要結束舊的、開啟新版，再取消並重新勾選一次，開機才會用新版。

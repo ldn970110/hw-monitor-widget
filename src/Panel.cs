@@ -140,14 +140,14 @@ namespace HwMonitor
                 bool named = showHardware && !string.IsNullOrEmpty(s.GpuName);
                 TextRight(s.TempSource, named ? Mid - Gap : R, 155, Mono, 10.5, Dim);
                 if (named) Model(s.GpuName, Mid + Gap, 155, R + 8);
-                Temperature("CPU", null, L, Mid - Gap, s.Temp1, "—");
-                Temperature("GPU", null, Mid + Gap, R, s.GpuTemp, missing);
+                Temperature("CPU", null, L, Mid - Gap, s.Temp1, CpuHotAt, "—");
+                Temperature("GPU", null, Mid + Gap, R, s.GpuTemp, GpuHotAt, missing);
             }
-            else if (hasGpu) Temperature("GPU", s.GpuName, L, R, s.GpuTemp, missing);   // 只有一項時用整行寬度
+            else if (hasGpu) Temperature("GPU", s.GpuName, L, R, s.GpuTemp, GpuHotAt, missing);   // 只有一項時用整行寬度
             else
             {
                 TextRight(s.TempSource, R, 155, Mono, 10.5, Dim);
-                Temperature("CPU", null, L, R, s.Temp1, "—");
+                Temperature("CPU", null, L, R, s.Temp1, CpuHotAt, "—");
             }
             if (hasFan1) Fan("CPU FAN", L, hasFan2 ? Mid - Gap : R, s.Fan1);
             if (hasFan2) Fan("GPU FAN", hasFan1 ? Mid + Gap : L, R, s.Fan2);
@@ -171,9 +171,12 @@ namespace HwMonitor
             Divider(157);
         }
 
-        void Temperature(string name, string model, double x0, double x1, double? c, string missing)
+        // 變色的溫度：兩者都從 80°C 變黃；GPU 的溫度上限通常比 CPU 低，所以較早變紅
+        const double WarmAt = 80, CpuHotAt = 90, GpuHotAt = 85;
+
+        void Temperature(string name, string model, double x0, double x1, double? c, double red, string missing)
         {
-            Brush color = c >= 85 ? Red : c >= 70 ? Amber : Green;
+            Brush color = c >= red ? Red : c >= WarmAt ? Amber : Green;
             Text(name, x0, 173, Mono, 11, Label);
             double left = c == null ? TextRight(missing, x1, 173, Mono, 10.5, Dim)
                                     : TextRight(F(c.Value, "0.0") + "°C", x1, 173, MonoBold, 12.5, color);
