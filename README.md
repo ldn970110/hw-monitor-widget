@@ -24,15 +24,19 @@ Written in C# / WPF as a single executable. No .NET SDK or extra driver needed.
 
 Sections adapt to the hardware: no battery hides the battery section, wired network is used when Wi-Fi is not connected, and CPUs without P/E cores get a single column.
 
+## Download
+
+Get `HwMonitor.exe` from the [latest release](https://github.com/ldn970110/hw-monitor-widget/releases/latest), put it in a folder of its own (settings are saved next to it) and run it. Requires 64-bit Windows 10 or 11.
+
+The file is not code-signed, so Windows SmartScreen may warn about an unknown publisher. If you prefer, build it yourself:
+
 ## Build
 
-Download the project and run this in its folder. It uses the C# compiler that ships with Windows and creates `HwMonitor.exe`:
+Download the source and run this in its folder. It uses the C# compiler that ships with Windows and creates `HwMonitor.exe`:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\build.ps1
 ```
-
-Requires 64-bit Windows 10 or 11.
 
 ## Use
 
@@ -66,3 +70,7 @@ The values appear within about 15 seconds, marked `LHM`. The fan is only picked 
 ## Credits
 
 The layout was inspired by a screenshot seen on social media; I could not find its author or a public project. The code was written independently. If you are the author, please open an issue and I will add credit or make changes as you prefer.
+
+## License
+
+[MIT](LICENSE)

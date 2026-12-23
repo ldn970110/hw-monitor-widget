@@ -13,7 +13,9 @@
 
 ## 取得程式
 
-下載這個專案後，在資料夾裡執行下面這行，就會產生 `HwMonitor.exe`。使用的是 Windows 內建的編譯器：
+到[最新版本頁面](https://github.com/ldn970110/hw-monitor-widget/releases/latest)下載 `HwMonitor.exe`，放進一個單獨的資料夾（設定會存在旁邊）再執行。需要 64 位元的 Windows 10 或 11。
+
+檔案沒有數位簽章，Windows SmartScreen 可能會提示發行者不明。不放心的話可以自己編譯：下載原始碼後，在資料夾裡執行下面這行，就會產生 `HwMonitor.exe`。使用的是 Windows 內建的編譯器：
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\build.ps1
@@ -73,3 +75,7 @@ Windows 沒有通用的讀取方式，要靠核心驅動，而本程式不含驅
 ## 致謝
 
 介面版面參考自社群平台上看到的一張截圖，當時找不到原作者或公開的專案。程式碼是獨立撰寫的。如果你是原作者，歡迎開 issue 告訴我，我會補上出處，或依你的意願調整。
+
+## 授權
+
+[MIT](LICENSE)
