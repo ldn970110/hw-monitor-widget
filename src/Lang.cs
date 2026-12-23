@@ -33,6 +33,7 @@ namespace HwMonitor
             { "adminStart",   new[] { "開機時以系統管理員啟動", "Start with Windows as administrator", "Windows 起動時に管理者として開始", "Windows 시작 시 관리자 권한으로 실행" } },
             { "restartAdmin", new[] { "以系統管理員重新啟動（讀取風扇）", "Restart as administrator (fan speed)", "管理者として再起動（ファン回転数）", "관리자 권한으로 다시 시작 (팬 속도)" } },
             { "followSystem", new[] { "跟隨系統", "Follow system", "システムに合わせる", "시스템 설정 따르기" } },
+            { "diagnostics",  new[] { "匯出診斷資訊", "Export diagnostics", "診断情報を書き出す", "진단 정보 내보내기" } },
             { "hide",         new[] { "隱藏到系統匣", "Hide to tray", "トレイに隠す", "트레이로 숨기기" } },
             { "showHide",     new[] { "顯示 / 隱藏", "Show / hide", "表示 / 非表示", "표시 / 숨기기" } },
             { "exit",         new[] { "結束", "Exit", "終了", "종료" } },

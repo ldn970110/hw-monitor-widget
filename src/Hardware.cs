@@ -1,4 +1,4 @@
-// CPU 與記憶體型號：開啟程式後在背景讀一次，之後不會再變。GPU 名稱由 GpuTemperature 一併提供。
+// CPU 與記憶體型號：開啟程式後在背景讀一次，之後不會再變。GPU 名稱由 Gpu.cs 一併提供。
 using System;
 using System.Management;
 using System.Runtime.InteropServices;

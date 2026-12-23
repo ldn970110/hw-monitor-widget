@@ -179,6 +179,7 @@ namespace HwMonitor
             if (!Sampler.IsElevated() && AcerSensors.IsSupported()) menu.Items.Add(admin);
 
             menu.Items.Add(new Separator());
+            menu.Items.Add(Item(Lang.T("diagnostics"), delegate { ExportDiagnostics(); }));
             menu.Items.Add(Item(Lang.T("hide"), delegate { Hide(); }));
             menu.Items.Add(Item(Lang.T("exit"), delegate { Close(); }));
 
@@ -238,6 +239,18 @@ namespace HwMonitor
         {
             using (RegistryKey k = Registry.CurrentUser.CreateSubKey(RunKey))
                 if (on) k.SetValue(RunName, RunCommand); else k.DeleteValue(RunName, false);
+        }
+
+        void ExportDiagnostics()
+        {
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+                string message;
+                try { message = Diagnostics.Export(); }
+                catch (IOException e) { message = e.Message; }
+                catch (UnauthorizedAccessException e) { message = e.Message; }
+                Dispatcher.BeginInvoke(new Action(delegate { MessageBox.Show(this, message, Title); }));
+            });
         }
 
         void SetAdminStartup(bool on)

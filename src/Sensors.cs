@@ -58,9 +58,8 @@ namespace HwMonitor
     public sealed class Sampler : IDisposable
     {
         readonly CpuCounters cpu = new CpuCounters();
-        readonly GpuTemperature gpu = new GpuTemperature();
+        readonly GpuSensors gpu = new GpuSensors();
         readonly AcerSensors acer;
-        readonly NvidiaPower nvidia = new NvidiaPower();
         readonly bool fansNeedAdmin;
         readonly NetworkRate rate = new NetworkRate();
         NetworkInterface nic;
@@ -102,7 +101,6 @@ namespace HwMonitor
                 s.Temp1 = zone;
                 bool onBattery = s.Battery != null && !s.Battery.Online;
                 gpu.Read(s, onBattery);
-                s.GpuWatts = nvidia.Read(s.GpuSkipped);
                 if (acer != null) acer.Read(s);
             }
             else
@@ -155,7 +153,7 @@ namespace HwMonitor
         public void Dispose()
         {
             cpu.Dispose();
-            nvidia.Dispose();
+            gpu.Dispose();
             if (acer != null) acer.Dispose();
         }
 
@@ -378,121 +376,6 @@ namespace HwMonitor
         static extern SafeFileHandle CreateFile(string path, uint access, uint share, IntPtr sa, uint disposition, uint flags, IntPtr template);
         [DllImport("kernel32.dll", SetLastError = true)]
         static extern bool DeviceIoControl(SafeFileHandle h, uint code, int[] inBuf, int inSize, [Out] int[] outBuf, int outSize, out uint got, IntPtr overlapped);
-    }
-
-    // ───────────────────────── GPU 溫度與風扇（與工作管理員同一個來源） ─────────────────────────
-    sealed class GpuTemperature
-    {
-        const int REGISTRYINFO = 8, ADAPTERTYPE = 15, ADAPTERPERFDATA = 62;
-        const int SOFTWARE_DEVICE = 1 << 2, HYBRID_DISCRETE = 1 << 4;
-        readonly List<uint> adapters = new List<uint>();
-        readonly List<string> names = new List<string>();
-        readonly string mainName;        // 獨顯優先；讀不到溫度時也能顯示名稱
-        readonly bool hybrid;
-
-        public GpuTemperature()
-        {
-            IntPtr buf = Marshal.AllocHGlobal(4 + 16 * 20);
-            try
-            {
-                if (D3DKMTEnumAdapters(buf) != 0) return;
-                int n = Marshal.ReadInt32(buf);
-                bool discrete = false;
-                for (int i = 0; i < n; i++)
-                {
-                    uint handle = (uint)Marshal.ReadInt32(buf, 4 + i * 20);
-                    byte[] type = Query(handle, ADAPTERTYPE, 4);
-                    if (type == null) continue;
-                    int flags = BitConverter.ToInt32(type, 0);
-                    if ((flags & SOFTWARE_DEVICE) != 0) continue;
-                    if ((flags & HYBRID_DISCRETE) != 0) discrete = true;
-                    byte[] info = Query(handle, REGISTRYINFO, 2080);      // 開頭是 260 個 UTF-16 字元的名稱
-                    string name = info == null ? null : HardwareInfo.ShortGpu(Encoding.Unicode.GetString(info, 0, 520).Split('\0')[0]);
-                    if (mainName == null || (flags & HYBRID_DISCRETE) != 0) mainName = name;
-                    adapters.Add(handle);
-                    names.Add(name);
-                }
-                // 開「僅獨立顯卡」時獨顯仍帶有這個標記，但系統只剩一張顯卡且一直醒著，可以放心讀
-                hybrid = discrete && adapters.Count > 1;
-            }
-            finally { Marshal.FreeHGlobal(buf); }
-        }
-
-        public void Read(Snapshot s, bool onBattery)
-        {
-            s.GpuName = mainName;
-            s.GpuSkipped = hybrid && onBattery;
-            if (s.GpuSkipped) return;
-            for (int i = 0; i < adapters.Count; i++)
-            {
-                byte[] d = Query(adapters[i], ADAPTERPERFDATA, 64);
-                if (d == null) continue;
-                double c = BitConverter.ToUInt32(d, 56) / 10.0;
-                if (c <= 0 || c >= 130 || (s.GpuTemp != null && c <= s.GpuTemp)) continue;
-                s.GpuTemp = c;
-                s.GpuName = names[i];
-                // 停轉時也是 0，分不出「停轉」和「不支援」，所以只有轉動時才回報
-                int rpm = BitConverter.ToInt32(d, 48);
-                s.Fan2 = rpm > 0 && rpm < 20000 ? rpm : (int?)null;
-            }
-        }
-
-        static byte[] Query(uint adapter, int type, int size)
-        {
-            IntPtr data = Marshal.AllocHGlobal(size);
-            try
-            {
-                byte[] managed = new byte[size];
-                Marshal.Copy(managed, 0, data, size);
-                QUERYADAPTERINFO q = new QUERYADAPTERINFO();
-                q.hAdapter = adapter; q.Type = type; q.pData = data; q.Size = (uint)size;
-                if (D3DKMTQueryAdapterInfo(ref q) != 0) return null;
-                Marshal.Copy(data, managed, 0, size);
-                return managed;
-            }
-            finally { Marshal.FreeHGlobal(data); }
-        }
-
-        [StructLayout(LayoutKind.Sequential)]
-        struct QUERYADAPTERINFO { public uint hAdapter; public int Type; public IntPtr pData; public uint Size; }
-        [DllImport("gdi32.dll")]
-        static extern int D3DKMTEnumAdapters(IntPtr p);
-        [DllImport("gdi32.dll")]
-        static extern int D3DKMTQueryAdapterInfo(ref QUERYADAPTERINFO q);
-    }
-
-    // ───────────────────────── NVIDIA 顯示卡功率（驅動內附的 NVML） ─────────────────────────
-    sealed class NvidiaPower : IDisposable
-    {
-        bool open, unavailable;
-        IntPtr device;
-
-        /// <summary>skip 為 true 時會關閉連線，讓獨顯可以休眠。</summary>
-        public double? Read(bool skip)
-        {
-            if (skip) { Dispose(); return null; }
-            if (unavailable) return null;
-            try
-            {
-                if (!open)
-                {
-                    if (nvmlInit_v2() != 0) { unavailable = true; return null; }
-                    open = true;
-                    if (nvmlDeviceGetHandleByIndex_v2(0, out device) != 0) { Dispose(); unavailable = true; return null; }
-                }
-                uint milliwatts;
-                return nvmlDeviceGetPowerUsage(device, out milliwatts) == 0 ? milliwatts / 1000.0 : (double?)null;
-            }
-            catch (DllNotFoundException) { unavailable = true; return null; }          // 沒有 NVIDIA 顯示卡
-            catch (EntryPointNotFoundException) { unavailable = true; return null; }
-        }
-
-        public void Dispose() { if (open) { nvmlShutdown(); open = false; } }
-
-        [DllImport("nvml.dll"), DefaultDllImportSearchPaths(DllImportSearchPath.System32)] static extern int nvmlInit_v2();
-        [DllImport("nvml.dll"), DefaultDllImportSearchPaths(DllImportSearchPath.System32)] static extern int nvmlShutdown();
-        [DllImport("nvml.dll"), DefaultDllImportSearchPaths(DllImportSearchPath.System32)] static extern int nvmlDeviceGetHandleByIndex_v2(uint index, out IntPtr device);
-        [DllImport("nvml.dll"), DefaultDllImportSearchPaths(DllImportSearchPath.System32)] static extern int nvmlDeviceGetPowerUsage(IntPtr device, out uint milliwatts);
     }
 
     // ───────────────────────── Acer Nitro / Predator 韌體感測器（需系統管理員） ─────────────────────────

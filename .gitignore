@@ -3,6 +3,7 @@
 
 # 每台電腦各自的設定（檔名含電腦名稱）
 settings.*.ini
+diagnostics.*.txt
 
 # OneDrive / Windows
 desktop.ini

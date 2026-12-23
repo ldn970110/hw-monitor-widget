@@ -37,7 +37,7 @@ Requires 64-bit Windows 10 or 11.
 ## Use
 
 - **Move**: drag anywhere on the panel; the position is remembered
-- **Right-click**: always on top, hardware models, size, language, start with Windows, hide to tray, exit
+- **Right-click**: always on top, hardware models, size, language, start with Windows, export diagnostics, hide to tray, exit
 - **Tray icon**: left-click to show or hide
 
 ## Known limits
@@ -46,6 +46,7 @@ Requires 64-bit Windows 10 or 11.
 - **CPU temperature** comes from the motherboard's ACPI thermal zone, not the CPU cores. Some desktops do not report it, or report a fixed value.
 - **Fan speed** has no universal interface. Acer Nitro / Predator needs administrator rights; other PCs only show the GPU fan if the driver reports it.
 - **Start with Windows as administrator** copies the program to `C:\Program Files\HwMonitor` and creates a scheduled task named `HwMonitorWidget`. Unticking it removes the task.
+- **Missing readings**: right-click and choose "Export diagnostics" to write `diagnostics.<computer name>.txt` next to the program. It lists sensor results and leaves out network names and IP addresses.
 - **VPN** detection covers VPNs that create a network interface. Browser-extension VPNs and system proxies are not detected.
 - **CPU power** needs Windows 11. **GPU power** supports NVIDIA only. Together they do not include the screen or motherboard; whole-system power is only known on battery.
 - On laptops with both integrated and discrete graphics active, GPU readings pause on battery so the discrete GPU can sleep.
