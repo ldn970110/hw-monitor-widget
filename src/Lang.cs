@@ -18,6 +18,7 @@ namespace HwMonitor
             { "paused",       new[] { "省電略過", "Paused", "省電中", "절전 중" } },
             { "needAdmin",    new[] { "需管理員", "Need admin", "要管理者", "관리자 필요" } },
             { "offline",      new[] { "未連線", "Not connected", "未接続", "연결 안 됨" } },
+            { "split",        new[] { "部分流量", "split", "一部のみ", "일부만" } },
             { "noBattery",    new[] { "無電池", "No battery", "なし", "없음" } },
             { "total",        new[] { "合計", "Total", "合計", "합계" } },
             { "pluggedIn",    new[] { "已接電源", "Plugged in", "電源接続", "전원 연결됨" } },

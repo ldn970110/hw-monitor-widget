@@ -196,7 +196,7 @@ namespace HwMonitor
 
         void DrawNetwork()
         {
-            Text(s.NetKind, L, 226, Sans, 12.5, Title);
+            DrawVpn(Text(s.NetKind, L, 226, Sans, 12.5, Title) + 9);
             if (s.NetName == null) { Text(Lang.T("offline"), L, 244, Sans, 12, Dim); }
             else
             {
@@ -207,6 +207,18 @@ namespace HwMonitor
             TextRight(s.NetIp ?? "—", R, 262, MonoBold, 12.5, s.NetIp == null ? Dim : NetBlue);
             Traffic("↓ DOWN", L, Mid - Gap, s.NetDown);
             Traffic("↑ UP", Mid + Gap, R, s.NetUp);
+        }
+
+        // 綠色 = 全部流量走 VPN；黃色 = 只有部分；灰色 = 沒連
+        void DrawVpn(double x)
+        {
+            Brush c = s.VpnName == null ? Dim : s.VpnFull ? Green : Amber;
+            dc.DrawEllipse(c, null, new Point(x + 2.5, 222), 2.5, 2.5);
+            x += 9;
+            if (s.VpnName == null) { Text(Lang.T("offline"), Text("VPN ", x, 226, Mono, 10.5, Dim), 226, Mono, 10.5, Dim); return; }
+            string name = s.VpnName.IndexOf("VPN", StringComparison.OrdinalIgnoreCase) >= 0 ? s.VpnName : "VPN " + s.VpnName;
+            x = Text(name, x, 226, Mono, 10.5, c, (s.VpnFull ? R - 58 : R - 108) - x);
+            if (!s.VpnFull) Text(Lang.T("split"), x + 6, 226, Mono, 10.5, Dim);
         }
 
         void Traffic(string name, double x0, double x1, double? bps)
@@ -319,11 +331,13 @@ namespace HwMonitor
             dc.DrawEllipse(color, null, pts[pts.Length - 1], 2, 2);
         }
 
-        void Text(string t, double x, double baseline, Typeface face, double size, Brush color, double maxWidth = 0)
+        /// <summary>傳回文字右緣的 x，方便接著往右畫。</summary>
+        double Text(string t, double x, double baseline, Typeface face, double size, Brush color, double maxWidth = 0)
         {
             FormattedText f = Format(t, face, size, color);
             if (maxWidth > 0) { f.MaxTextWidth = maxWidth; f.MaxLineCount = 1; f.Trimming = TextTrimming.CharacterEllipsis; }
             dc.DrawText(f, new Point(x, baseline - f.Baseline));
+            return x + f.WidthIncludingTrailingWhitespace;
         }
 
         double TextRight(string t, double right, double baseline, Typeface face, double size, Brush color)

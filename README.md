@@ -17,6 +17,7 @@ Written in C# / WPF as a single executable. No .NET SDK or extra driver needed.
 - RAM usage with a 60-second history
 - CPU and GPU temperature, and fan speed where available
 - Link speed, IP address and live download / upload rate
+- VPN status: green when all traffic uses the VPN, amber when only some does, grey when not connected
 - CPU and GPU power draw, also while plugged in
 - Battery charge / discharge power, time remaining and a 5-minute history
 - Interface in English, Traditional Chinese, Japanese and Korean
@@ -45,6 +46,7 @@ Requires 64-bit Windows 10 or 11.
 - **CPU temperature** comes from the motherboard's ACPI thermal zone, not the CPU cores. Some desktops do not report it, or report a fixed value.
 - **Fan speed** has no universal interface. Acer Nitro / Predator needs administrator rights; other PCs only show the GPU fan if the driver reports it.
 - **Start with Windows as administrator** copies the program to `C:\Program Files\HwMonitor` and creates a scheduled task named `HwMonitorWidget`. Unticking it removes the task.
+- **VPN** detection covers VPNs that create a network interface. Browser-extension VPNs and system proxies are not detected.
 - **CPU power** needs Windows 11. **GPU power** supports NVIDIA only. Together they do not include the screen or motherboard; whole-system power is only known on battery.
 - On laptops with both integrated and discrete graphics active, GPU readings pause on battery so the discrete GPU can sleep.
 

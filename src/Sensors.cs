@@ -36,6 +36,8 @@ namespace HwMonitor
         public string NetKind = "WI-FI";
         public string NetName;
         public string NetIp;
+        public string VpnName;           // null = 沒有連 VPN
+        public bool VpnFull;             // false = 只有部分流量走 VPN
         public long NetSpeed;            // 連線速率（理論上限）
         public double? NetDown, NetUp;   // 即時流量，bit/s
 
@@ -119,6 +121,7 @@ namespace HwMonitor
             }
             else
             {
+                s.VpnName = last.VpnName; s.VpnFull = last.VpnFull;
                 s.NetKind = last.NetKind; s.NetName = last.NetName; s.NetIp = last.NetIp; s.NetSpeed = last.NetSpeed;
             }
 
@@ -586,10 +589,16 @@ namespace HwMonitor
         /// <summary>填入目前使用中的網路，並傳回該網卡（未連線時為 null）。</summary>
         public static NetworkInterface Read(Snapshot s)
         {
-            NetworkInterface pick = null;
+            NetworkInterface[] all = NetworkInterface.GetAllNetworkInterfaces();
+            HashSet<string> rasVpns = Vpn.RasConnections();
+            Vpn.Read(s, all, rasVpns);
+
+            NetworkInterface pick = null, dialup = null;
             bool hasWifi = false;
-            foreach (NetworkInterface n in NetworkInterface.GetAllNetworkInterfaces())
+            foreach (NetworkInterface n in all)
             {
+                if (Vpn.Identify(n.Name, n.Description, n.NetworkInterfaceType, rasVpns) != null) continue;      // 這裡只找實體網路
+                if (n.NetworkInterfaceType == NetworkInterfaceType.Ppp && n.OperationalStatus == OperationalStatus.Up) dialup = n;
                 bool wifi = n.NetworkInterfaceType == NetworkInterfaceType.Wireless80211;
                 hasWifi |= wifi;
                 if (!wifi && n.NetworkInterfaceType != NetworkInterfaceType.Ethernet) continue;
@@ -597,6 +606,7 @@ namespace HwMonitor
                 if (pick == null || wifi) pick = n;
                 if (wifi) break;
             }
+            if (pick == null) pick = dialup;             // PPPoE 寬頻撥接：閘道在撥接介面上，不在網路卡上
             if (pick == null) { s.NetKind = hasWifi ? "WI-FI" : "ETHERNET"; return null; }
 
             s.NetKind = pick.NetworkInterfaceType == NetworkInterfaceType.Wireless80211 ? "WI-FI" : "ETHERNET";
