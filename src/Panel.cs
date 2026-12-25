@@ -1,5 +1,5 @@
-// 畫面層：把 Snapshot 畫成面板。版面座標以 312 x 471（筆電、所有區塊都有）為基準，
-// 沒有的硬體會隱藏，下面的區塊往上移；縮放交給 LayoutTransform。
+// 畫面層：把 Snapshot 畫成面板。寬度固定 312，由上往下排列各區塊；縮放交給 LayoutTransform。
+// 每個區塊用自己的座標（分隔線 = 0，標題基線 = 20），高度依這台有的硬體決定，見 Layout()。
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -10,7 +10,7 @@ namespace HwMonitor
 {
     public class Panel : FrameworkElement
     {
-        const double W = 312, FullHeight = 471, PowerHeight = 46;
+        const double W = 312;
         const double L = 12, R = W - 12;          // 左右邊界
         const double Mid = W / 2, Gap = 7;        // 兩欄中線與半個欄距
         const int HistoryLength = 60;
@@ -26,29 +26,33 @@ namespace HwMonitor
 
         Typeface cjk = Face(Lang.Font, FontWeights.Bold);   // 一般字重在小字時太細
 
-        readonly List<double> pHistory = new List<double>(), eHistory = new List<double>(), ramHistory = new List<double>(), wattHistory = new List<double>();
+        readonly List<double> pHistory = new List<double>(), eHistory = new List<double>(), gpuHistory = new List<double>(), ramHistory = new List<double>(), wattHistory = new List<double>();
         Snapshot s;
         DrawingContext dc;
         int count;
-        double height = FullHeight;
+        double height = 40;
         bool showHardware = true;
         // 只要讀到過一次就保留該區塊，避免偶爾讀取失敗時版面跳動
-        bool hasTemp1, hasGpu, hasFan1, hasFan2, hasPower, hasBattery;
+        bool hasTemp1, hasTemp2, hasGpu, hasGpuLoad, hasFan1, hasFan2, hasPower, hasBattery;
 
         public void Update(Snapshot snapshot)
         {
             s = snapshot;
             hasTemp1 |= s.Temp1 != null;
+            hasTemp2 |= s.GpuTemp != null;
             hasGpu |= s.GpuTemp != null || s.GpuName != null;
+            hasGpuLoad |= s.GpuLoad != null || s.GpuSkipped;
             hasFan1 |= s.Fan1 != null || s.FansNeedAdmin;
             hasFan2 |= s.Fan2 != null || s.FansNeedAdmin;
             hasPower |= s.CpuWatts != null || s.GpuWatts != null;
             hasBattery |= s.Battery != null;
-            UpdateHeight();
+            double h = Layout(false);
+            if (h != height) { height = h; InvalidateMeasure(); }
 
             Push(pHistory, s.PLoad ?? 0);
             Push(eHistory, s.ELoad ?? 0);
             Push(ramHistory, RamPercent);
+            Push(gpuHistory, s.GpuLoad ?? 0);
             // 功率變化慢，每 5 秒記一點，整條約 5 分鐘
             if (count++ % 5 == 0 && s.Battery != null) Push(wattHistory, Math.Abs(s.Battery.Watts ?? 0));
             InvalidateVisual();
@@ -60,17 +64,34 @@ namespace HwMonitor
             set { showHardware = value; InvalidateVisual(); }
         }
 
-        // 沒有溫度或風扇時往上收，下面的區塊跟著移動
-        double ThermalShift { get { return !HasThermal ? -71 : !HasFans ? -19 : 0; } }
-
-        void UpdateHeight()
+        /// <summary>由上往下排列各區塊，傳回面板總高度；paint 為 false 時只計算高度。</summary>
+        double Layout(bool paint)
         {
-            double h = (hasBattery ? FullHeight : 361) + ThermalShift - (hasPower ? 0 : PowerHeight);
-            if (h != height) { height = h; InvalidateMeasure(); }
+            double y = 3;
+            y = Block(paint, y, HasCpuSensors ? 104 : 79, DrawCpu);
+            y = Block(paint, y, 63, DrawMemory);
+            if (hasGpu || hasFan2) y = Block(paint, y, (hasGpuLoad ? 63 : 20) + (HasGpuSensors ? 25 : 0), DrawGpu);
+            y = Block(paint, y, 77, DrawNetwork);
+            if (hasPower) y = Block(paint, y, 40, DrawPower);
+            if (hasBattery) y = Block(paint, y, 103, DrawBattery);
+            return y + 2;
         }
 
-        bool HasFans { get { return hasFan1 || hasFan2; } }
-        bool HasThermal { get { return hasTemp1 || hasGpu || HasFans; } }
+        // 每個區塊下方留 9，再接下一條分隔線
+        double Block(bool paint, double y, double h, Action draw)
+        {
+            if (paint)
+            {
+                dc.PushTransform(new TranslateTransform(0, y));
+                if (y > 3) dc.DrawRectangle(Line, null, new Rect(L, 0, R - L, 1));
+                draw();
+                dc.Pop();
+            }
+            return y + h + 9;
+        }
+
+        bool HasCpuSensors { get { return hasTemp1 || hasFan1; } }
+        bool HasGpuSensors { get { return hasTemp2 || hasFan2; } }
 
         public void LanguageChanged()
         {
@@ -91,24 +112,14 @@ namespace HwMonitor
             dc = context;
             dc.DrawRectangle(Bg, null, new Rect(0, 0, W, height));
             if (s == null) { Text(Lang.T("loading"), L, 24, Mono, 11, Dim); return; }
-            DrawCpu();
-            DrawMemory();
-            dc.PushTransform(new TranslateTransform(0, 22));
-            if (HasThermal) DrawThermal();
-            dc.PushTransform(new TranslateTransform(0, ThermalShift));
-            DrawNetwork();
-            if (hasPower) { Divider(289); DrawPower(); }
-            double batteryShift = hasPower ? PowerHeight : 0;
-            if (hasBattery) { Divider(289 + batteryShift); dc.PushTransform(new TranslateTransform(0, 19 + batteryShift)); DrawBattery(); dc.Pop(); }
-            dc.Pop();
-            dc.Pop();
+            Layout(true);
         }
 
         void DrawCpu()
         {
-            Text("CPU", L, 23, Sans, 12.5, Title);
-            double c3 = TextRight(s.C3 == null ? "C3 —" : "C3 " + Pct(s.C3.Value), R, 23, Mono, 11, Blue);
-            if (s.Hardware != null) Model(s.Hardware.Cpu, L + 34, 23, c3);
+            Text("CPU", L, 20, Sans, 12.5, Title);
+            double c3 = TextRight(s.C3 == null ? "C3 —" : "C3 " + Pct(s.C3.Value), R, 20, Mono, 11, Blue);
+            if (s.Hardware != null) Model(s.Hardware.Cpu, L + 34, 20, c3);
             if (s.Hybrid)
             {
                 Core("P-CORE", L, Mid - Gap, s.PGhz, s.PLoad, Blue);
@@ -116,42 +127,18 @@ namespace HwMonitor
             }
             else Core(s.Cores + "C / " + s.Threads + "T", L, R, s.PGhz, s.PLoad, Blue);
 
-            Rect chart = new Rect(L, 53, R - L, 29);
-            dc.DrawRoundedRectangle(Card, null, chart, 3, 3);
+            Rect chart = Chart(50);
             if (s.Hybrid) Sparkline(eHistory, chart, 100, Teal);
             Sparkline(pHistory, chart, 100, Blue);
+            Sensors(96, hasTemp1, s.Temp1, CpuHotAt, s.TempSource, hasFan1, s.Fan1);
         }
 
         void Core(string name, double x0, double x1, double? ghz, double? load, Brush color)
         {
-            Text(name, x0, 40, Mono, 11, Label);
+            Text(name, x0, 37, Mono, 11, Label);
             string v = load == null ? "—" : F(ghz ?? 0, "0.0") + "G " + Pct(load.Value);
-            TextRight(v, x1, 40, MonoBold, 12.5, load == null ? Dim : color);
-            Bar(x0, x1, 44, 4.5, load ?? 0, color);
-        }
-
-        void DrawThermal()
-        {
-            Text("THERM / FAN", L, 155, Sans, 12.5, Title);
-            string missing = s.GpuSkipped ? Lang.T("paused") : "—";
-            if (hasTemp1 && hasGpu)
-            {
-                // 標題列：溫度來源在 CPU 欄上方，顯示卡型號在 GPU 欄上方
-                bool named = showHardware && !string.IsNullOrEmpty(s.GpuName);
-                TextRight(s.TempSource, named ? Mid - Gap : R, 155, Mono, 10.5, Dim);
-                if (named) Model(s.GpuName, Mid + Gap, 155, R + 8);
-                Temperature("CPU", null, L, Mid - Gap, s.Temp1, CpuHotAt, "—");
-                Temperature("GPU", null, Mid + Gap, R, s.GpuTemp, GpuHotAt, missing);
-            }
-            else if (hasGpu) Temperature("GPU", s.GpuName, L, R, s.GpuTemp, GpuHotAt, missing);   // 只有一項時用整行寬度
-            else
-            {
-                TextRight(s.TempSource, R, 155, Mono, 10.5, Dim);
-                Temperature("CPU", null, L, R, s.Temp1, CpuHotAt, "—");
-            }
-            if (hasFan1) Fan("CPU FAN", L, hasFan2 ? Mid - Gap : R, s.Fan1);
-            if (hasFan2) Fan("GPU FAN", hasFan1 ? Mid + Gap : L, R, s.Fan2);
-            Divider(HasFans ? 206 : 187);
+            TextRight(v, x1, 37, MonoBold, 12.5, load == null ? Dim : color);
+            Bar(x0, x1, 41, 4.5, load ?? 0, color);
         }
 
         double RamPercent { get { return s.RamTotalGb > 0 ? s.RamUsedGb / s.RamTotalGb * 100 : 0; } }
@@ -159,29 +146,57 @@ namespace HwMonitor
         void DrawMemory()
         {
             Brush c = RamPercent >= 90 ? Red : Purple;
-            Text("RAM", L, 105, Sans, 12.5, Title);
-            double left = TextRight(Pct(RamPercent), R, 105, MonoBold, 12.5, c);
-            double usage = TextRight(F(s.RamUsedGb, "0.0") + "/" + F(s.RamTotalGb, "0.0") + " GB", left - 8, 105, Mono, 10.5, Dim);
-            if (s.Hardware != null) Model(s.Hardware.Ram, L + 34, 105, usage);
-            Bar(L, R, 109.5, 4.5, RamPercent, c);
+            Usage("RAM", s.Hardware == null ? null : s.Hardware.Ram, RamPercent, null, s.RamUsedGb, s.RamTotalGb, c);
+            Sparkline(ramHistory, Chart(34), 100, c);
+        }
 
-            Rect chart = new Rect(L, 119, R - L, 29);
-            dc.DrawRoundedRectangle(Card, null, chart, 3, 3);
-            Sparkline(ramHistory, chart, 100, c);
-            Divider(157);
+        void DrawGpu()
+        {
+            string missing = s.GpuSkipped ? Lang.T("paused") : "—";
+            if (hasGpuLoad)
+            {
+                Usage("GPU", s.GpuName, s.GpuLoad, missing, s.GpuMemUsedGb, s.GpuMemTotalGb, Green);
+                Sparkline(gpuHistory, Chart(34), 100, Green);
+            }
+            else { Text("GPU", L, 20, Sans, 12.5, Title); Model(s.GpuName, L + 34, 20, R); }
+            Sensors(hasGpuLoad ? 80 : 37, hasTemp2, s.GpuTemp, GpuHotAt, null, hasFan2, s.Fan2);
+        }
+
+        // 標題列（型號、已用 / 總量、百分比）加上長條
+        void Usage(string name, string model, double? pct, string missing, double? used, double? total, Brush color)
+        {
+            Text(name, L, 20, Sans, 12.5, Title);
+            double left = pct == null ? TextRight(missing, R, 20, Mono, 10.5, Dim) : TextRight(Pct(pct.Value), R, 20, MonoBold, 12.5, color);
+            if (total != null) left = TextRight(F(used ?? 0, "0.0") + "/" + F(total.Value, "0.0") + " GB", left - 8, 20, Mono, 10.5, Dim);
+            Model(model, L + 34, 20, left);
+            Bar(L, R, 24.5, 4.5, pct ?? 0, color);
         }
 
         // 變色的溫度：兩者都從 80°C 變黃；GPU 的溫度上限通常比 CPU 低，所以較早變紅
         const double WarmAt = 80, CpuHotAt = 90, GpuHotAt = 85;
 
-        void Temperature(string name, string model, double x0, double x1, double? c, double red, string missing)
+        // 溫度在左、風扇在右；只有一項時用整行寬度
+        void Sensors(double y, bool hasTemp, double? c, double red, string source, bool hasFan, int? rpm)
         {
-            Brush color = c >= red ? Red : c >= WarmAt ? Amber : Green;
-            Text(name, x0, 173, Mono, 11, Label);
-            double left = c == null ? TextRight(missing, x1, 173, Mono, 10.5, Dim)
-                                    : TextRight(F(c.Value, "0.0") + "°C", x1, 173, MonoBold, 12.5, color);
-            Model(model, x0 + 34, 173, left);
-            Bar(x0, x1, 177, 4, c ?? 0, color);
+            if (hasTemp)
+            {
+                double x1 = hasFan ? Mid - Gap : R;
+                Brush color = c >= red ? Red : c >= WarmAt ? Amber : Green;
+                double x = Text("TEMP", L, y, Mono, 11, Label);
+                if (c == null) TextRight("—", x1, y, Mono, 10.5, Dim);
+                else
+                {
+                    if (source != null) Text(source, x + 6, y, Mono, 9, Dim);
+                    TextRight(F(c.Value, "0.0") + "°C", x1, y, MonoBold, 12.5, color);
+                }
+                Bar(L, x1, y + 4, 4, c ?? 0, color);
+            }
+            if (hasFan)
+            {
+                Text("FAN", hasTemp ? Mid + Gap : L, y, Mono, 11, Label);
+                if (rpm != null) TextRight(rpm.Value + " RPM", R, y, Mono, 11, rpm > 0 ? White : Dim);
+                else TextRight(s.FansNeedAdmin ? Lang.T("needAdmin") : "—", R, y, Mono, 10.5, Dim);
+            }
         }
 
         // 型號，寫在標題旁邊；放不下時以「…」結尾
@@ -190,24 +205,17 @@ namespace HwMonitor
             if (showHardware && !string.IsNullOrEmpty(name)) Text(name, x, baseline, Mono, 10.5, Dim, limit - 8 - x);
         }
 
-        void Fan(string name, double x0, double x1, int? rpm)
-        {
-            Text(name, x0, 198, Mono, 10.5, Dim);
-            string v = rpm != null ? rpm.Value + " RPM" : s.FansNeedAdmin ? Lang.T("needAdmin") : "—";
-            TextRight(v, x1, 198, Mono, 10.5, rpm > 0 ? Label : Dim);
-        }
-
         void DrawNetwork()
         {
-            DrawVpn(Text(s.NetKind, L, 226, Sans, 12.5, Title) + 9);
-            if (s.NetName == null) { Text(Lang.T("offline"), L, 244, Sans, 12, Dim); }
+            DrawVpn(Text(s.NetKind, L, 20, Sans, 12.5, Title) + 9);
+            if (s.NetName == null) { Text(Lang.T("offline"), L, 38, Sans, 12, Dim); }
             else
             {
-                TextRight(Speed(s.NetSpeed), R, 226, Mono, 11, NetBlue);
-                Text(s.NetName, L, 244, Sans, 12, White, R - L);
+                TextRight(Speed(s.NetSpeed), R, 20, Mono, 11, NetBlue);
+                Text(s.NetName, L, 38, Sans, 12, White, R - L);
             }
-            Text("IP", L, 262, Mono, 10.5, Dim);
-            TextRight(s.NetIp ?? "—", R, 262, MonoBold, 12.5, s.NetIp == null ? Dim : NetBlue);
+            Text("IP", L, 56, Mono, 10.5, Dim);
+            TextRight(s.NetIp ?? "—", R, 56, MonoBold, 12.5, s.NetIp == null ? Dim : NetBlue);
             Traffic("↓ DOWN", L, Mid - Gap, s.NetDown);
             Traffic("↑ UP", Mid + Gap, R, s.NetUp);
         }
@@ -217,29 +225,29 @@ namespace HwMonitor
         {
             if (s.VpnName == null) return;
             Brush c = s.VpnFull ? Green : Amber;
-            dc.DrawEllipse(c, null, new Point(x + 2.5, 222), 2.5, 2.5);
+            dc.DrawEllipse(c, null, new Point(x + 2.5, 16), 2.5, 2.5);
             x += 9;
             string name = s.VpnName.IndexOf("VPN", StringComparison.OrdinalIgnoreCase) >= 0 ? s.VpnName : "VPN " + s.VpnName;
-            x = Text(name, x, 226, Mono, 10.5, c, (s.VpnFull ? R - 58 : R - 108) - x);
-            if (!s.VpnFull) Text(Lang.T("split"), x + 6, 226, Mono, 10.5, Dim);
+            x = Text(name, x, 20, Mono, 10.5, c, (s.VpnFull ? R - 58 : R - 108) - x);
+            if (!s.VpnFull) Text(Lang.T("split"), x + 6, 20, Mono, 10.5, Dim);
         }
 
         void Traffic(string name, double x0, double x1, double? bps)
         {
-            Text(name, x0, 281, Mono, 10.5, Dim);
+            Text(name, x0, 75, Mono, 10.5, Dim);
             string v = bps == null ? "—" : bps < 999500 ? F(bps.Value / 1e3, "0") + " Kbps"
                      : F(bps.Value / 1e6, bps < 99.95e6 ? "0.0" : "0") + " Mbps";
-            TextRight(v, x1, 281, Mono, 10.5, bps >= 1e5 ? NetBlue : Label);
+            TextRight(v, x1, 75, Mono, 10.5, bps >= 1e5 ? NetBlue : Label);
         }
 
         void DrawPower()
         {
-            Text("POWER", L, 309, Sans, 12.5, Title);
+            Text("POWER", L, 20, Sans, 12.5, Title);
             double total = (s.CpuWatts ?? 0) + (s.GpuWatts ?? 0);
             if (s.CpuWatts != null && s.GpuWatts != null)
             {
-                double left = TextRight(F(total, "0.0") + " W", R, 309, MonoBold, 12.5, White);
-                TextRight(Lang.T("total"), left - 5, 309, Mono, 10.5, Label);
+                double left = TextRight(F(total, "0.0") + " W", R, 20, MonoBold, 12.5, White);
+                TextRight(Lang.T("total"), left - 5, 20, Mono, 10.5, Label);
             }
             Watts("CPU", L, Mid - Gap, s.CpuWatts, "—", Blue);
             Watts("GPU", Mid + Gap, R, s.GpuWatts, s.GpuSkipped ? Lang.T("paused") : "—", Green);
@@ -247,38 +255,37 @@ namespace HwMonitor
 
         void Watts(string name, double x0, double x1, double? w, string missing, Brush color)
         {
-            Text(name, x0, 327, Mono, 11, Label);
-            if (w == null) TextRight(missing, x1, 327, Mono, 10.5, Dim);
-            else TextRight(F(w.Value, "0.0") + " W", x1, 327, MonoBold, 12.5, color);
+            Text(name, x0, 38, Mono, 11, Label);
+            if (w == null) TextRight(missing, x1, 38, Mono, 10.5, Dim);
+            else TextRight(F(w.Value, "0.0") + " W", x1, 38, MonoBold, 12.5, color);
         }
 
         void DrawBattery()
         {
             BatteryReading b = s.Battery;
-            Text("BATTERY", L, 290, Sans, 12.5, Title);
-            if (b == null) { TextRight(Lang.T("noBattery"), R, 290, Mono, 10.5, Dim); return; }
+            Text("BATTERY", L, 20, Sans, 12.5, Title);
+            if (b == null) { TextRight(Lang.T("noBattery"), R, 20, Mono, 10.5, Dim); return; }
 
             Brush level = b.Percent <= 10 ? Red : b.Percent <= 20 ? Amber : Green;
-            TextRight(Pct(b.Percent), R, 290, MonoBold, 12.5, level);
-            Bar(L, R, 294.5, 5.5, b.Percent, level);
+            TextRight(Pct(b.Percent), R, 20, MonoBold, 12.5, level);
+            Bar(L, R, 24.5, 5.5, b.Percent, level);
 
             double w = b.Watts ?? 0;
             string sign = w > 0 ? "+" : w < 0 ? "−" : "";
-            Text(b.Watts == null ? "— W" : sign + F(Math.Abs(w), "0.00") + " W", L, 319, MonoBold, 16, w > 0 ? Blue : Green);
+            Text(b.Watts == null ? "— W" : sign + F(Math.Abs(w), "0.00") + " W", L, 49, MonoBold, 16, w > 0 ? Blue : Green);
 
             string prefix, time;
             Estimate(b, out prefix, out time);
-            double left = TextRight(time, R, 319, MonoBold, 12.5, White);
-            if (prefix != "") TextRight(prefix, left - 5, 319, Mono, 10.5, Label);
+            double left = TextRight(time, R, 49, MonoBold, 12.5, White);
+            if (prefix != "") TextRight(prefix, left - 5, 49, Mono, 10.5, Label);
 
             string detail = b.Volts == null ? "—" : F(b.Volts.Value, "0.00") + "V";
             if (b.Volts != null && b.Watts != null)
                 detail += " · " + F(Math.Abs(w) / b.Volts.Value * 1000, "0") + "mA";
-            Text(detail, L, 337, Mono, 10.5, Label);
-            TextRight(F(b.RemainingWh, "0.0") + "/" + F(b.FullWh, "0.0") + "Wh", R, 337, Mono, 10.5, Dim);
+            Text(detail, L, 67, Mono, 10.5, Label);
+            TextRight(F(b.RemainingWh, "0.0") + "/" + F(b.FullWh, "0.0") + "Wh", R, 67, Mono, 10.5, Dim);
 
-            Rect chart = new Rect(L, 344, R - L, 29);
-            dc.DrawRoundedRectangle(Card, null, chart, 3, 3);
+            Rect chart = Chart(74);
             double max = 10;                               // 低於 10W 時固定刻度，避免小波動看起來很誇張
             foreach (double v in wattHistory) max = Math.Max(max, v * 1.15);
             Sparkline(wattHistory, chart, max, w > 0 ? Blue : Green);
@@ -305,7 +312,13 @@ namespace HwMonitor
             if (fill >= 1) dc.DrawRoundedRectangle(color, null, new Rect(x0, y, Math.Max(h, fill), h), r, r);
         }
 
-        void Divider(double y) { dc.DrawRectangle(Line, null, new Rect(L, y, R - L, 1)); }
+        /// <summary>畫出走勢圖的底框並傳回範圍。</summary>
+        Rect Chart(double y)
+        {
+            Rect box = new Rect(L, y, R - L, 29);
+            dc.DrawRoundedRectangle(Card, null, box, 3, 3);
+            return box;
+        }
 
         void Sparkline(List<double> data, Rect box, double max, Brush color)
         {

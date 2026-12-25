@@ -2,7 +2,7 @@
 
 **English** | [繁體中文](README.zh-TW.md)
 
-A small always-on-top Windows desktop panel for CPU, RAM, temperature, fans, network, power and battery. Works on laptops and desktops.
+A small always-on-top Windows desktop panel for CPU, RAM, GPU, temperature, fans, network, power and battery. Works on laptops and desktops.
 Written in C# / WPF as a single executable. No .NET SDK or extra driver needed.
 
 | Laptop | Desktop |
@@ -15,6 +15,7 @@ Written in C# / WPF as a single executable. No .NET SDK or extra driver needed.
 
 - P-core and E-core load and clock shown separately, plus time spent in the C3 sleep state
 - RAM usage with a 60-second history
+- GPU usage with a 60-second history, plus video memory in use
 - CPU and GPU temperature, and fan speed where available
 - Link speed, IP address and live download / upload rate
 - VPN name while connected: green when all traffic uses the VPN, amber when only some does
@@ -48,6 +49,7 @@ powershell -ExecutionPolicy Bypass -File .\build.ps1
 
 - **Testing**: run on two Windows 11 PCs: an Acer Nitro AN515-58 laptop and a desktop with a Ryzen 7 9800X3D and RTX 5080, the latter with LibreHardwareMonitor. Acer fan speed and "Start with Windows as administrator" are not fully verified yet.
 - **CPU temperature** comes from the motherboard's ACPI thermal zone, not the CPU cores. Some desktops do not report it, or report a fixed value; see the next section.
+- **GPU usage** comes from the driver on NVIDIA. Other brands use the busiest engine, the same method as Task Manager, but this has not been tested on an AMD or Intel graphics card.
 - **Temperature colours**: both turn amber at 80°C; the CPU turns red at 90°C and the GPU at 85°C. To change this, edit `WarmAt`, `CpuHotAt` and `GpuHotAt` in `src/Panel.cs`.
 - **Fan speed** has no universal interface. Acer Nitro / Predator needs administrator rights; other PCs only show the GPU fan if the driver reports it.
 - **Start with Windows as administrator** copies the program to `C:\Program Files\HwMonitor` and creates a scheduled task named `HwMonitorWidget`. Unticking it removes the task.

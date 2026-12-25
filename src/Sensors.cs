@@ -27,6 +27,8 @@ namespace HwMonitor
         public double? Temp1;
         public double? GpuTemp;
         public string GpuName;
+        public double? GpuLoad;          // 使用率 %
+        public double? GpuMemUsedGb, GpuMemTotalGb;   // 顯示記憶體；內顯沒有專用的，所以是 null
         public double? CpuWatts, GpuWatts;   // 插電時也讀得到
         public bool GpuSkipped;          // 用電池且為雙顯卡時不查 GPU，避免把獨顯叫醒
 
@@ -96,12 +98,12 @@ namespace HwMonitor
             s.Battery = BatteryDevice.Read();
             UpdateSmoothing(s);
 
-            // 溫度與風扇：每 2 秒
+            gpu.Read(s, s.Battery != null && !s.Battery.Online);
+
+            // CPU 溫度與風扇：每 2 秒
             if (tick % 2 == 0)
             {
                 s.Temp1 = zone;
-                bool onBattery = s.Battery != null && !s.Battery.Online;
-                gpu.Read(s, onBattery);
                 if (acer != null) acer.Read(s);
                 libre.Read(s);
             }
@@ -109,9 +111,8 @@ namespace HwMonitor
             {
                 s.TempSource = last.TempSource;
                 s.Temp1 = last.Temp1;
-                s.GpuWatts = last.GpuWatts;
-                s.GpuName = last.GpuName; s.GpuTemp = last.GpuTemp; s.GpuSkipped = last.GpuSkipped;
-                s.Fan1 = last.Fan1; s.Fan2 = last.Fan2;
+                s.Fan1 = last.Fan1;
+                if (acer != null) s.Fan2 = last.Fan2;
             }
 
             // 網路：每 5 秒
@@ -169,88 +170,25 @@ namespace HwMonitor
         static extern bool GlobalMemoryStatusEx(ref MEMORYSTATUSEX m);
     }
 
-    // ───────────────────────── CPU 與 ACPI 溫度（效能計數器） ─────────────────────────
-    sealed class CpuCounters : IDisposable
+    // ───────────────────────── 效能計數器（PDH）共用部分 ─────────────────────────
+    sealed class PdhQuery : IDisposable
     {
         const uint FMT_DOUBLE_NOCAP = 0x00000200 | 0x00008000;
         const uint PDH_MORE_DATA = 0x800007D2;
+        IntPtr query;
 
-        IntPtr query, load, freq, baseFreq, perf, c3, thermal, energy;
-        int physicalCores;
-        readonly HashSet<int> pCores = new HashSet<int>();
-        readonly HashSet<int> eCores = new HashSet<int>();
+        public PdhQuery() { PdhOpenQuery(null, IntPtr.Zero, out query); }
 
-        public CpuCounters()
-        {
-            FindCoreTypes();
-            PdhOpenQuery(null, IntPtr.Zero, out query);
-            load = Add(@"\Processor Information(*)\% Processor Utility");
-            freq = Add(@"\Processor Information(*)\Actual Frequency");
-            if (freq == IntPtr.Zero)      // 較舊的 Windows 10 沒有這個計數器，改用 基準頻率 x 效能百分比
-            {
-                baseFreq = Add(@"\Processor Information(*)\Processor Frequency");
-                perf = Add(@"\Processor Information(*)\% Processor Performance");
-            }
-            c3 = Add(@"\Processor Information(_Total)\% C3 Time");
-            thermal = Add(@"\Thermal Zone Information(*)\High Precision Temperature");
-            energy = Add(@"\Energy Meter(*)\Power");       // CPU 內建的功率計量（RAPL），需要 Windows 11
-            PdhCollectQueryData(query);   // 百分比類計數器需要前一筆才能算差值
-        }
-
-        IntPtr Add(string path)
+        /// <summary>這台 Windows 沒有該計數器時傳回 Zero，讀取時會得到空的結果。</summary>
+        public IntPtr Add(string path)
         {
             IntPtr h;
             return PdhAddEnglishCounter(query, path, IntPtr.Zero, out h) == 0 ? h : IntPtr.Zero;
         }
 
-        public void Read(Snapshot s, out double? zone)
-        {
-            zone = null;
-            if (PdhCollectQueryData(query) != 0) return;
+        public bool Collect() { return PdhCollectQueryData(query) == 0; }
 
-            Dictionary<string, double> loads = Values(load), freqs = Values(freq);
-            if (freq == IntPtr.Zero)
-            {
-                Dictionary<string, double> p = Values(perf);
-                double pct;
-                foreach (KeyValuePair<string, double> kv in Values(baseFreq))
-                    if (p.TryGetValue(kv.Key, out pct)) freqs[kv.Key] = kv.Value * pct / 100;
-            }
-            s.Hybrid = eCores.Count > 0;
-            s.Cores = physicalCores;
-            s.Threads = pCores.Count + eCores.Count;
-            s.PLoad = Average(loads, pCores, 100);
-            s.ELoad = Average(loads, eCores, 100);
-            s.PGhz = Average(freqs, pCores, double.MaxValue) / 1000;
-            s.EGhz = Average(freqs, eCores, double.MaxValue) / 1000;
-            foreach (double v in Values(c3).Values) s.C3 = Math.Min(100, v);
-
-            // 單位是 mW；PKG 是整顆 CPU（含內顯），其他項目只是其中一部分
-            foreach (KeyValuePair<string, double> kv in Values(energy))
-                if (kv.Key.EndsWith("_PKG", StringComparison.OrdinalIgnoreCase) && kv.Value > 0)
-                    s.CpuWatts = (s.CpuWatts ?? 0) + kv.Value / 1000;
-
-            // 單位是 0.1 K；多個溫度區時取最高的
-            foreach (double v in Values(thermal).Values)
-            {
-                double c = v / 10.0 - 273.15;
-                if (c > 0 && c < 130 && (zone == null || c > zone)) zone = c;
-            }
-        }
-
-        static double? Average(Dictionary<string, double> values, HashSet<int> cores, double cap)
-        {
-            double sum = 0; int n = 0;
-            foreach (KeyValuePair<string, double> kv in values)
-            {
-                int comma = kv.Key.IndexOf(','), index;   // 名稱格式為「節點,邏輯處理器」
-                if (comma < 0 || !int.TryParse(kv.Key.Substring(comma + 1), out index) || !cores.Contains(index)) continue;
-                sum += Math.Min(cap, kv.Value); n++;
-            }
-            return n == 0 ? (double?)null : sum / n;
-        }
-
-        static Dictionary<string, double> Values(IntPtr counter)
+        public static Dictionary<string, double> Values(IntPtr counter)
         {
             Dictionary<string, double> result = new Dictionary<string, double>();
             if (counter == IntPtr.Zero) return result;
@@ -271,6 +209,92 @@ namespace HwMonitor
             }
             finally { Marshal.FreeHGlobal(buf); }
             return result;
+        }
+
+        public void Dispose() { if (query != IntPtr.Zero) { PdhCloseQuery(query); query = IntPtr.Zero; } }
+
+        [DllImport("pdh.dll", CharSet = CharSet.Unicode, EntryPoint = "PdhOpenQueryW")]
+        static extern uint PdhOpenQuery(string source, IntPtr user, out IntPtr query);
+        [DllImport("pdh.dll", CharSet = CharSet.Unicode, EntryPoint = "PdhAddEnglishCounterW")]
+        static extern uint PdhAddEnglishCounter(IntPtr query, string path, IntPtr user, out IntPtr counter);
+        [DllImport("pdh.dll")]
+        static extern uint PdhCollectQueryData(IntPtr query);
+        [DllImport("pdh.dll", EntryPoint = "PdhGetFormattedCounterArrayW")]
+        static extern uint PdhGetFormattedCounterArray(IntPtr counter, uint fmt, ref uint size, ref uint count, IntPtr buf);
+        [DllImport("pdh.dll")]
+        static extern uint PdhCloseQuery(IntPtr query);
+    }
+
+    // ───────────────────────── CPU 與 ACPI 溫度（效能計數器） ─────────────────────────
+    sealed class CpuCounters : IDisposable
+    {
+        readonly PdhQuery pdh = new PdhQuery();
+        IntPtr load, freq, baseFreq, perf, c3, thermal, energy;
+        int physicalCores;
+        readonly HashSet<int> pCores = new HashSet<int>();
+        readonly HashSet<int> eCores = new HashSet<int>();
+
+        public CpuCounters()
+        {
+            FindCoreTypes();
+            load = pdh.Add(@"\Processor Information(*)\% Processor Utility");
+            freq = pdh.Add(@"\Processor Information(*)\Actual Frequency");
+            if (freq == IntPtr.Zero)      // 較舊的 Windows 10 沒有這個計數器，改用 基準頻率 x 效能百分比
+            {
+                baseFreq = pdh.Add(@"\Processor Information(*)\Processor Frequency");
+                perf = pdh.Add(@"\Processor Information(*)\% Processor Performance");
+            }
+            c3 = pdh.Add(@"\Processor Information(_Total)\% C3 Time");
+            thermal = pdh.Add(@"\Thermal Zone Information(*)\High Precision Temperature");
+            energy = pdh.Add(@"\Energy Meter(*)\Power");       // CPU 內建的功率計量（RAPL），需要 Windows 11
+            pdh.Collect();   // 百分比類計數器需要前一筆才能算差值
+        }
+
+        public void Read(Snapshot s, out double? zone)
+        {
+            zone = null;
+            if (!pdh.Collect()) return;
+
+            Dictionary<string, double> loads = PdhQuery.Values(load), freqs = PdhQuery.Values(freq);
+            if (freq == IntPtr.Zero)
+            {
+                Dictionary<string, double> p = PdhQuery.Values(perf);
+                double pct;
+                foreach (KeyValuePair<string, double> kv in PdhQuery.Values(baseFreq))
+                    if (p.TryGetValue(kv.Key, out pct)) freqs[kv.Key] = kv.Value * pct / 100;
+            }
+            s.Hybrid = eCores.Count > 0;
+            s.Cores = physicalCores;
+            s.Threads = pCores.Count + eCores.Count;
+            s.PLoad = Average(loads, pCores, 100);
+            s.ELoad = Average(loads, eCores, 100);
+            s.PGhz = Average(freqs, pCores, double.MaxValue) / 1000;
+            s.EGhz = Average(freqs, eCores, double.MaxValue) / 1000;
+            foreach (double v in PdhQuery.Values(c3).Values) s.C3 = Math.Min(100, v);
+
+            // 單位是 mW；PKG 是整顆 CPU（含內顯），其他項目只是其中一部分
+            foreach (KeyValuePair<string, double> kv in PdhQuery.Values(energy))
+                if (kv.Key.EndsWith("_PKG", StringComparison.OrdinalIgnoreCase) && kv.Value > 0)
+                    s.CpuWatts = (s.CpuWatts ?? 0) + kv.Value / 1000;
+
+            // 單位是 0.1 K；多個溫度區時取最高的
+            foreach (double v in PdhQuery.Values(thermal).Values)
+            {
+                double c = v / 10.0 - 273.15;
+                if (c > 0 && c < 130 && (zone == null || c > zone)) zone = c;
+            }
+        }
+
+        static double? Average(Dictionary<string, double> values, HashSet<int> cores, double cap)
+        {
+            double sum = 0; int n = 0;
+            foreach (KeyValuePair<string, double> kv in values)
+            {
+                int comma = kv.Key.IndexOf(','), index;   // 名稱格式為「節點,邏輯處理器」
+                if (comma < 0 || !int.TryParse(kv.Key.Substring(comma + 1), out index) || !cores.Contains(index)) continue;
+                sum += Math.Min(cap, kv.Value); n++;
+            }
+            return n == 0 ? (double?)null : sum / n;
         }
 
         /// <summary>用 EfficiencyClass 區分 P-core / E-core（數字大的是效能核心）。</summary>
@@ -298,18 +322,8 @@ namespace HwMonitor
             finally { Marshal.FreeHGlobal(buf); }
         }
 
-        public void Dispose() { if (query != IntPtr.Zero) { PdhCloseQuery(query); query = IntPtr.Zero; } }
+        public void Dispose() { pdh.Dispose(); }
 
-        [DllImport("pdh.dll", CharSet = CharSet.Unicode, EntryPoint = "PdhOpenQueryW")]
-        static extern uint PdhOpenQuery(string source, IntPtr user, out IntPtr query);
-        [DllImport("pdh.dll", CharSet = CharSet.Unicode, EntryPoint = "PdhAddEnglishCounterW")]
-        static extern uint PdhAddEnglishCounter(IntPtr query, string path, IntPtr user, out IntPtr counter);
-        [DllImport("pdh.dll")]
-        static extern uint PdhCollectQueryData(IntPtr query);
-        [DllImport("pdh.dll", EntryPoint = "PdhGetFormattedCounterArrayW")]
-        static extern uint PdhGetFormattedCounterArray(IntPtr counter, uint fmt, ref uint size, ref uint count, IntPtr buf);
-        [DllImport("pdh.dll")]
-        static extern uint PdhCloseQuery(IntPtr query);
         [DllImport("kernel32.dll", SetLastError = true)]
         static extern bool GetLogicalProcessorInformationEx(int relation, IntPtr buf, ref uint len);
     }

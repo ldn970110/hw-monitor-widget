@@ -29,7 +29,7 @@ namespace HwMonitor
                     Thread.Sleep(1000);
                     Snapshot s = sampler.Sample();
                     o.AppendLine("Sample " + (i + 1) + ": hybrid CPU " + s.Hybrid + ", " + s.Cores + "C/" + s.Threads + "T, load " + s.PLoad + " / " + s.ELoad + ", GHz " + s.PGhz + " / " + s.EGhz + ", C3 " + s.C3);
-                    o.AppendLine("  CPU temp " + s.Temp1 + " (" + s.TempSource + "), CPU W " + s.CpuWatts + ", GPU " + s.GpuName + ", temp " + s.GpuTemp + ", W " + s.GpuWatts + ", skipped " + s.GpuSkipped);
+                    o.AppendLine("  CPU temp " + s.Temp1 + " (" + s.TempSource + "), CPU W " + s.CpuWatts + ", GPU " + s.GpuName + ", temp " + s.GpuTemp + ", load " + s.GpuLoad + ", memory " + s.GpuMemUsedGb + " / " + s.GpuMemTotalGb + ", W " + s.GpuWatts + ", skipped " + s.GpuSkipped);
                     o.AppendLine("  fans " + s.Fan1 + " / " + s.Fan2 + ", fans need admin " + s.FansNeedAdmin + ", network " + s.NetKind + " " + s.NetSpeed / 1000000 + " Mbps, battery " + (s.Battery != null));
                 }
             File.WriteAllText(FilePath, o.ToString(), Encoding.UTF8);

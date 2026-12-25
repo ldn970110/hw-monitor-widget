@@ -25,23 +25,23 @@ namespace HwMonitor
             if (main != null) adapters.ReadSensors(main, s);
         }
 
-        public void Dispose() { nvml.Close(); }
+        public void Dispose() { nvml.Close(); adapters.Dispose(); }
 
         /// <summary>診斷用：列出每張顯示卡與每個步驟的結果。</summary>
         public static void Describe(StringBuilder o)
         {
-            new DisplayAdapters().Describe(o);
+            using (DisplayAdapters d = new DisplayAdapters()) d.Describe(o);
             Nvml n = new Nvml();
             Snapshot s = new Snapshot();
             bool ok = n.Read(s);
             o.AppendLine("NVML: " + (ok ? "OK" : "failed") + " (" + n.LastStep + ")");
-            if (ok) o.AppendLine("  " + s.GpuName + ", temp " + s.GpuTemp + ", power " + s.GpuWatts + ", fan " + s.Fan2);
+            if (ok) o.AppendLine("  " + s.GpuName + ", temp " + s.GpuTemp + ", power " + s.GpuWatts + ", fan " + s.Fan2 + ", load " + s.GpuLoad + ", memory " + s.GpuMemUsedGb + " / " + s.GpuMemTotalGb + " GB");
             n.Close();
         }
     }
 
     // ───────────────────────── 所有廠牌：D3DKMT ─────────────────────────
-    sealed class DisplayAdapters
+    sealed class DisplayAdapters : IDisposable
     {
         public sealed class Adapter
         {
@@ -49,6 +49,7 @@ namespace HwMonitor
             public string Name = "";
             public int Flags;
             public ulong Memory;      // 專用顯示記憶體
+            public string Luid;       // 效能計數器用這個名稱辨認顯示卡
         }
 
         const int SEGMENTSIZE = 3, REGISTRYINFO = 8, ADAPTERTYPE = 15, ADAPTERPERFDATA = 62;
@@ -71,6 +72,7 @@ namespace HwMonitor
                 {
                     Adapter a = new Adapter();
                     a.Handle = (uint)Marshal.ReadInt32(buf, 4 + i * 20);
+                    a.Luid = "luid_0x" + Marshal.ReadInt32(buf, 12 + i * 20).ToString("X8") + "_0x" + Marshal.ReadInt32(buf, 8 + i * 20).ToString("X8") + "_";
                     byte[] type = Query(a.Handle, ADAPTERTYPE, 4);
                     if (type == null) continue;
                     a.Flags = BitConverter.ToInt32(type, 0);
@@ -102,6 +104,7 @@ namespace HwMonitor
 
         public void ReadSensors(Adapter a, Snapshot s)
         {
+            ReadUsage(a, s);
             byte[] d = Query(a.Handle, ADAPTERPERFDATA, 64);
             if (d == null) return;
             double c = BitConverter.ToUInt32(d, 56) / 10.0;
@@ -111,14 +114,59 @@ namespace HwMonitor
             if (rpm > 0 && rpm < 20000) s.Fan2 = rpm;
         }
 
+        // 使用率與顯示記憶體：與工作管理員相同的效能計數器。第一次呼叫只有基準值，下一次才有使用率
+        PdhQuery pdh;
+        IntPtr engines, dedicated;
+
+        void ReadUsage(Adapter a, Snapshot s)
+        {
+            if (pdh == null)
+            {
+                pdh = new PdhQuery();
+                engines = pdh.Add(@"\GPU Engine(*)\Utilization Percentage");
+                dedicated = pdh.Add(@"\GPU Adapter Memory(*)\Dedicated Usage");
+            }
+            if (!pdh.Collect()) return;
+            s.GpuLoad = BusiestEngine(PdhQuery.Values(engines), a.Luid);
+            if (a.Memory < 1UL << 30) return;      // 內顯只有一小塊保留區，顯示出來沒有意義
+            foreach (KeyValuePair<string, double> kv in PdhQuery.Values(dedicated))
+                if (kv.Key.StartsWith(a.Luid, StringComparison.OrdinalIgnoreCase))
+                {
+                    s.GpuMemUsedGb = (s.GpuMemUsedGb ?? 0) + kv.Value / 1073741824;
+                    s.GpuMemTotalGb = a.Memory / 1073741824.0;
+                }
+        }
+
+        /// <summary>名稱格式為 pid_1_luid_0x0_0x1_phys_0_eng_3_engtype_3D：同一個引擎把各程式相加，再取最忙的引擎。</summary>
+        public static double? BusiestEngine(Dictionary<string, double> values, string luid)
+        {
+            Dictionary<string, double> engine = new Dictionary<string, double>();
+            foreach (KeyValuePair<string, double> kv in values)
+            {
+                int at = kv.Key.IndexOf(luid, StringComparison.OrdinalIgnoreCase);
+                if (at < 0) continue;
+                double sum;
+                string name = kv.Key.Substring(at);
+                engine.TryGetValue(name, out sum);
+                engine[name] = sum + kv.Value;
+            }
+            double? max = null;
+            foreach (double v in engine.Values) if (max == null || v > max) max = v;
+            return max == null ? max : Math.Min(100, max.Value);
+        }
+
+        public void Dispose() { if (pdh != null) { pdh.Dispose(); pdh = null; } }
+
         public void Describe(StringBuilder o)
         {
+            foreach (Adapter a in list) ReadUsage(a, new Snapshot());
             o.AppendLine("D3DKMT status " + status + ", hybrid " + Hybrid);
             foreach (Adapter a in list)
             {
                 Snapshot s = new Snapshot();
+                System.Threading.Thread.Sleep(500);      // 使用率要隔一段時間才算得準
                 ReadSensors(a, s);
-                o.AppendLine("  " + (a == Main ? "* " : "- ") + a.Name + ", flags 0x" + a.Flags.ToString("X") + ", memory " + a.Memory / 1048576 + " MB, temp " + s.GpuTemp + ", fan " + s.Fan2);
+                o.AppendLine("  " + (a == Main ? "* " : "- ") + a.Name + ", flags 0x" + a.Flags.ToString("X") + ", memory " + a.Memory / 1048576 + " MB, temp " + s.GpuTemp + ", fan " + s.Fan2 + ", load " + s.GpuLoad + ", used " + s.GpuMemUsedGb + " GB");
             }
         }
 
@@ -150,7 +198,7 @@ namespace HwMonitor
     sealed class Nvml
     {
         const int RetrySeconds = 15;      // 開機時驅動可能還沒準備好，所以失敗後要再試
-        bool open, missing, noFanRpm;
+        bool open, missing, noFanRpm, noMemoryV2;
         DateTime retryAt = DateTime.MinValue;
         IntPtr device;
         string name;
@@ -171,6 +219,9 @@ namespace HwMonitor
                 s.GpuName = name;
                 s.GpuTemp = value;
                 if (nvmlDeviceGetPowerUsage(device, out value) == 0) s.GpuWatts = value / 1000.0;
+                UTILIZATION u;
+                if (nvmlDeviceGetUtilizationRates(device, out u) == 0) s.GpuLoad = u.Gpu;
+                ReadMemory(s);
                 ReadFan(s);
                 LastStep = "ok";
                 return true;
@@ -205,6 +256,25 @@ namespace HwMonitor
             return true;
         }
 
+        void ReadMemory(Snapshot s)
+        {
+            ulong used, total;
+            MEMORY2 m = new MEMORY2();
+            m.Version = (uint)Marshal.SizeOf(typeof(MEMORY2)) | 2u << 24;
+            if (!noMemoryV2)
+                try { noMemoryV2 = nvmlDeviceGetMemoryInfo_v2(device, ref m) != 0; }
+                catch (EntryPointNotFoundException) { noMemoryV2 = true; }      // 較舊的驅動
+            if (!noMemoryV2) { used = m.Used; total = m.Total; }
+            else
+            {
+                MEMORY old;                                                    // 舊版的 Used 會多算驅動保留的部分
+                if (nvmlDeviceGetMemoryInfo(device, out old) != 0) return;
+                used = old.Used; total = old.Total;
+            }
+            s.GpuMemUsedGb = used / 1073741824.0;
+            s.GpuMemTotalGb = total / 1073741824.0;
+        }
+
         void ReadFan(Snapshot s)
         {
             if (noFanRpm) return;
@@ -226,6 +296,8 @@ namespace HwMonitor
         public void Close() { if (open) { open = false; nvmlShutdown(); } }
 
         [StructLayout(LayoutKind.Sequential)] struct MEMORY { public ulong Total, Free, Used; }
+        [StructLayout(LayoutKind.Sequential)] struct MEMORY2 { public uint Version; public ulong Total, Reserved, Free, Used; }
+        [StructLayout(LayoutKind.Sequential)] struct UTILIZATION { public uint Gpu, Memory; }
         [StructLayout(LayoutKind.Sequential)] struct FANSPEED { public uint Version, Fan, Speed; }
 
         [DllImport("nvml.dll"), DefaultDllImportSearchPaths(DllImportSearchPath.System32)] static extern int nvmlInit_v2();
@@ -233,6 +305,8 @@ namespace HwMonitor
         [DllImport("nvml.dll"), DefaultDllImportSearchPaths(DllImportSearchPath.System32)] static extern int nvmlDeviceGetCount_v2(out uint count);
         [DllImport("nvml.dll"), DefaultDllImportSearchPaths(DllImportSearchPath.System32)] static extern int nvmlDeviceGetHandleByIndex_v2(uint index, out IntPtr device);
         [DllImport("nvml.dll"), DefaultDllImportSearchPaths(DllImportSearchPath.System32)] static extern int nvmlDeviceGetMemoryInfo(IntPtr device, out MEMORY memory);
+        [DllImport("nvml.dll"), DefaultDllImportSearchPaths(DllImportSearchPath.System32)] static extern int nvmlDeviceGetMemoryInfo_v2(IntPtr device, ref MEMORY2 memory);
+        [DllImport("nvml.dll"), DefaultDllImportSearchPaths(DllImportSearchPath.System32)] static extern int nvmlDeviceGetUtilizationRates(IntPtr device, out UTILIZATION rates);
         [DllImport("nvml.dll"), DefaultDllImportSearchPaths(DllImportSearchPath.System32)] static extern int nvmlDeviceGetName(IntPtr device, [Out] byte[] name, uint length);
         [DllImport("nvml.dll"), DefaultDllImportSearchPaths(DllImportSearchPath.System32)] static extern int nvmlDeviceGetTemperature(IntPtr device, int sensor, out uint celsius);
         [DllImport("nvml.dll"), DefaultDllImportSearchPaths(DllImportSearchPath.System32)] static extern int nvmlDeviceGetPowerUsage(IntPtr device, out uint milliwatts);

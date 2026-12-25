@@ -17,7 +17,7 @@ using Forms = System.Windows.Forms;
 using Gdi = System.Drawing;
 
 [assembly: AssemblyTitle("硬體監控")]
-[assembly: AssemblyVersion("1.0.0.0")]
+[assembly: AssemblyVersion("1.1.0.0")]
 
 namespace HwMonitor
 {
