@@ -68,9 +68,9 @@ namespace HwMonitor
         double Layout(bool paint)
         {
             double y = 3;
-            y = Block(paint, y, HasCpuSensors ? 104 : 79, DrawCpu);
+            y = Block(paint, y, HasCpuSensors ? 98 : 79, DrawCpu);
             y = Block(paint, y, 63, DrawMemory);
-            if (hasGpu || hasFan2) y = Block(paint, y, (hasGpuLoad ? 63 : 20) + (HasGpuSensors ? 25 : 0), DrawGpu);
+            if (hasGpu || hasFan2) y = Block(paint, y, (hasGpuLoad ? 63 : 20) + (HasGpuSensors ? 19 : 0), DrawGpu);
             y = Block(paint, y, 77, DrawNetwork);
             if (hasPower) y = Block(paint, y, 40, DrawPower);
             if (hasBattery) y = Block(paint, y, 103, DrawBattery);
@@ -189,7 +189,6 @@ namespace HwMonitor
                     if (source != null) Text(source, x + 6, y, Mono, 9, Dim);
                     TextRight(F(c.Value, "0.0") + "°C", x1, y, MonoBold, 12.5, color);
                 }
-                Bar(L, x1, y + 4, 4, c ?? 0, color);
             }
             if (hasFan)
             {
